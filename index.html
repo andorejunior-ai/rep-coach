@@ -32,7 +32,7 @@ nav button{background:none;border:0;color:#c9ccd0;padding:10px 12px;border-radiu
 nav button[aria-current=true]{background:#30343a;color:#fff}
 .sync{font-size:13px;color:#aeb3b8;display:flex;align-items:center;gap:6px}
 .dot{width:8px;height:8px;border-radius:50%;background:#888}.dot.ok{background:#4cc483}.dot.wait{background:#f0b04a}
-main{max-width:1240px;margin:0 auto;padding:22px max(4vw,14px) 60px}
+main{touch-action:pan-y;max-width:1240px;margin:0 auto;padding:22px max(4vw,14px) 60px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;align-items:start}
 .list{align-content:start}
@@ -535,6 +535,14 @@ document.addEventListener('keydown',ev=>{
   else if(c.phase==='warm'){if(k==='Enter'){ev.preventDefault();warmNext()}else if(k==='Escape'){ev.preventDefault();c.phase='set';S.inp=null;saveLocal();rWo()}}
   else if(c.phase==='done'&&k==='Enter'){endWo()}});
 
+/* ---------- swipe between tabs ---------- */
+const VIEWS=['today','cal','lib','set'];let sw0=null;
+$('main').addEventListener('touchstart',ev=>{const t=ev.touches[0];if(ev.touches.length!==1||ev.target.closest('input,select,textarea,.scroll')){sw0=null;return}sw0={x:t.clientX,y:t.clientY,t:Date.now()}},{passive:true});
+$('main').addEventListener('touchend',ev=>{if(!sw0)return;const t=ev.changedTouches[0],dx=t.clientX-sw0.x,dy=t.clientY-sw0.y,dt=Date.now()-sw0.t;sw0=null;
+  if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.6||dt>800)return;
+  const i=VIEWS.indexOf(S.view)+(dx<0?1:-1);if(i<0||i>=VIEWS.length)return;
+  S.view=VIEWS[i];render();window.scrollTo(0,0);
+  const m=$('main');if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&m.animate)m.animate([{transform:`translateX(${dx<0?40:-40}px)`,opacity:.4},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'})},{passive:true});
 /* ---------- boot ---------- */
 loadLocal();render();
 if(S.cur&&curSess()&&!curSess().done&&S.cur.phase==='rest'&&Date.now()>S.cur.end){S.cur.phase='set';S.inp=null}
