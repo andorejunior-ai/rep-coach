@@ -203,7 +203,7 @@ const unitL=e=>e.unit==='s'?'sec':'reps';
 
 function loadLocal(){try{const j=JSON.parse(localStorage.getItem('rc')||'null');if(j){S.settings={...DEF,...j.settings};S.months=j.months||{};(j.dirty||[]).forEach(k=>dirty.add(k))}S.cur=JSON.parse(localStorage.getItem('rc-cur')||'null')}catch(e){}if(!S.settings.start)S.settings.start=today()}
 function saveLocal(){try{localStorage.setItem('rc',JSON.stringify({settings:S.settings,months:S.months,dirty:[...dirty]}));localStorage.setItem('rc-cur',JSON.stringify(S.cur))}catch(e){}}
-function mark(k){dirty.add(k);saveLocal();setSync(db&&uid?'wait':'local');clearTimeout(flushT);flushT=setTimeout(flush,700)}
+function mark(k){dirty.add(k);saveLocal();setSync(col?'wait':OFFLINE?'app':'local');clearTimeout(flushT);flushT=setTimeout(flush,700)}
 async function flush(){
   if(!col||writing||!dirty.size)return;writing=true;
   for(const k of [...dirty]){dirty.delete(k);
@@ -302,7 +302,7 @@ function vSet(){const s=S.settings,dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'
   <div class="row"><button class="chip" data-act="voice" aria-pressed="${s.voice}">Coach talks out loud</button></div></section>
   <section class="panel list"><h2>Keyboard at the rack</h2><p class="small"><kbd>Enter</kbd> log set · <kbd>←</kbd><kbd>→</kbd> weight · <kbd>↑</kbd><kbd>↓</kbd> reps · <kbd>Space</kbd> skip rest · <kbd>S</kbd> skip exercise · <kbd>F</kbd> record set for form check</p>
   <h2>Form check</h2>${OFFLINE?'<p class="small">This offline version counts reps from a recorded set. Form feedback and asking the coach need the online version.</p>':''}<p class="small">Tap <b>Record set</b> during a set. Your phone's own camera records the set; the app counts the reps from the motion, then I look at frames from it and tell you what to fix, out loud, while you rest. Prop the phone side-on, whole body in frame.</p>
-  <h2>Your data</h2><p class="small mute">${OFFLINE?'Stored on this phone only. Download a backup every week or two - if the phone is lost or the browser data is cleared, the backup is the only copy. When you are back, load the backup into the online version to merge everything.':'Synced to your Claude account so your PC and phone match. It\'s also kept on each device, so sets logged with no signal sync when you\'re back online. To bring in workouts from the offline app, paste its data or load its backup file below.'}</p>
+  ${syncBox()}<h2>Your data</h2><p class="small mute">${OFFLINE?'Stored on this phone only. Download a backup every week or two - if the phone is lost or the browser data is cleared, the backup is the only copy. When you are back, load the backup into the online version to merge everything.':'Synced to your Claude account so your PC and phone match. It\'s also kept on each device, so sets logged with no signal sync when you\'re back online. To bring in workouts from the offline app, paste its data or load its backup file below.'}</p>
   <div class="row"><button class="btn" data-act="export">Copy all data</button>${OFFLINE?'<button class="btn pri" data-act="dl">Download backup</button>':''}${OFFLINE&&S.settings.lastBk?`<span class="small mute">Last: ${esc(fmtD(ds(new Date(+S.settings.lastBk))))}</span>`:''}<label class="btn" style="display:inline-flex;align-items:center">Load backup file<input type="file" id="imf" accept=".json,application/json" hidden></label></div>
   <textarea id="impt" rows="3" placeholder="…or paste data here" style="width:100%" aria-label="Paste data to import"></textarea><div class="row"><button class="btn" data-act="imp">Merge pasted data</button><span id="exmsg" class="small mute" role="status"></span></div></section></div>`}
 
@@ -498,6 +498,12 @@ document.addEventListener('click',ev=>{
     case'imp':doImport($('impt').value);break;
     case'dl':{try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({settings:st,months:S.months})],{type:'application/json'}));a.download='repcoach-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();st.lastBk=Date.now();st.bkSnooze=0;mark('settings');if($('wo').classList.contains('on'))rWo();else render();const m=$('exmsg');if(m)m.textContent='Backup saved to your downloads.'}catch(e){const m=$('exmsg');if(m)m.textContent='Download failed - use Copy all data.'}break}
     case'bklater':st.bkSnooze=Date.now()+864e5;mark('settings');if($('wo').classList.contains('on'))rWo();else render();break;
+    case'fbsave':{const c=parseCfg($('fbcfg').value);if(!c){fbMsg='Couldn\'t find apiKey, projectId and appId in that - copy the whole block.';render();break}try{localStorage.setItem('rc-fb',JSON.stringify(c))}catch(e){}fbMsg='';render();fbInit();break}
+    case'fbreset':try{localStorage.removeItem('rc-fb')}catch(e){}location.reload();break;
+    case'fbin':fbAuth(false);break;
+    case'fbnew':fbAuth(true);break;
+    case'fbout':fb&&fb.auth.signOut();break;
+    case'fblink':{const c=getCfg();const u=location.origin+location.pathname+'#setup='+btoa(JSON.stringify(c));navigator.clipboard.writeText(u).then(()=>{fbMsg='Link copied - open it on your phone in Chrome, then sign in.';render()}).catch(()=>{fbMsg=u;render()});break}
     case'export':navigator.clipboard.writeText(JSON.stringify({settings:st,months:S.months},null,1)).then(()=>$('exmsg').textContent='Copied.').catch(()=>$('exmsg').textContent='Copy was blocked here.');break;
     case'end':endWo();break;
     case'wnext':warmNext();break;
@@ -543,24 +549,16 @@ $('main').addEventListener('touchend',ev=>{if(!sw0)return;const t=ev.changedTouc
   const i=VIEWS.indexOf(S.view)+(dx<0?1:-1);if(i<0||i>=VIEWS.length)return;
   S.view=VIEWS[i];render();window.scrollTo(0,0);
   const m=$('main');if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&m.animate)m.animate([{transform:`translateX(${dx<0?40:-40}px)`,opacity:.4},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'})},{passive:true});
-/* ---------- boot ---------- */
-loadLocal();render();
-if(S.cur&&curSess()&&!curSess().done&&S.cur.phase==='rest'&&Date.now()>S.cur.end){S.cur.phase='set';S.inp=null}
-(async()=>{
-  if(OFFLINE){setSync('app');try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}return}
-  if(!window.claude||!claude.use){setSync('local');return}
-  const [d,u,sm,t,dc]=await Promise.all(['db','user','sample','tts','dictation'].map(n=>claude.use(n).catch(()=>null)));
-  sample=sm;tts=t;dict=dc;
-  if(dict){dict.onFinal(({text})=>{const a=$('ask');if(a)a.value=(a.value+' '+text).trim()});dict.onState(({state})=>{const m=document.querySelector('[data-act=mic]');if(m)m.style.background=state==='listening'?'var(--acc)':''})}
-  if(d&&u){try{uid=await u.id()}catch(e){}}
-  if(!d||!uid){setSync('local');if($('wo').classList.contains('on'))rWo();return}
-  db=d;col=db.collection('data/users/'+uid);setSync('wait');
+/* ---------- sync (Claude db or Firebase) ---------- */
+let unsub=null;
+function subscribe(c){
+  col=c;setSync('wait');
   let first=true;const timer=setTimeout(()=>setSync('offline'),10000);
-  col.onSnapshot(snap=>{
+  unsub=col.onSnapshot(snap=>{
     if(!snap.metadata.fromCache)clearTimeout(timer);
     const ids=new Set();
     snap.docs.forEach(doc=>{ids.add(doc.id);const v=doc.data();if(!v||dirty.has(doc.id))return;
-      if(doc.id==='settings')S.settings={...DEF,...v};
+      if(doc.id==='settings')S.settings={...DEF,...v,lastBk:S.settings.lastBk,bkSnooze:S.settings.bkSnooze};
       else if(doc.id.startsWith('m-'))S.months[doc.id]=JSON.parse(JSON.stringify(v))});
     if(first&&!snap.metadata.fromCache){first=false;
       Object.keys(S.months).forEach(k=>{if(!ids.has(k))dirty.add(k)});if(!ids.has('settings'))dirty.add('settings');}
@@ -568,6 +566,47 @@ if(S.cur&&curSess()&&!curSess().done&&S.cur.phase==='rest'&&Date.now()>S.cur.end
     if(!$('wo').classList.contains('on'))render();
     if(dirty.size)flush();else if(!snap.metadata.fromCache)setSync('ok')},
    err=>{clearTimeout(timer);setSync('offline')});
+}
+let fb=null,fbUser=null,fbMsg='';
+const FBV='10.12.2';
+const getCfg=()=>{try{return JSON.parse(localStorage.getItem('rc-fb')||'null')}catch(e){return null}};
+function parseCfg(t){const o={};String(t).replace(/(\w+)\s*["']?\s*:\s*["']([^"']+)["']/g,(m,k,v)=>{o[k]=v});return o.apiKey&&o.projectId&&o.appId?{apiKey:o.apiKey,authDomain:o.authDomain||o.projectId+'.firebaseapp.com',projectId:o.projectId,appId:o.appId,storageBucket:o.storageBucket||'',messagingSenderId:o.messagingSenderId||''}:null}
+const loadJS=src=>new Promise((res,rej)=>{const e=document.createElement('script');e.src=src;e.onload=res;e.onerror=()=>rej(new Error('load'));document.head.appendChild(e)});
+async function fbInit(){
+  const cfg=getCfg();if(!cfg||fb)return;
+  try{for(const m of ['app','auth','firestore'])if(!(window.firebase&&firebase[m==='app'?'initializeApp':m]))await loadJS(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`)}
+  catch(e){fbMsg='Sync library not available offline yet - it loads next time you have internet.';if(S.view==='set')render();return}
+  try{if(!firebase.apps.length)firebase.initializeApp(cfg);fb={auth:firebase.auth(),fs:firebase.firestore()}}catch(e){fbMsg='That Firebase setup didn\'t work - paste it again.';if(S.view==='set')render();return}
+  fb.auth.onAuthStateChanged(u=>{fbUser=u;if(unsub){unsub();unsub=null}col=null;
+    if(u)subscribe(fb.fs.collection('users').doc(u.uid).collection('rc'));else setSync('app');
+    if(!$('wo').classList.contains('on'))render()});
+}
+function syncBox(){
+  if(!OFFLINE)return'';
+  const cfg=getCfg();
+  if(!cfg)return`<h2>Sync between devices</h2><p class="small">Paste the Firebase config here (the whole <code>firebaseConfig = {…}</code> block is fine).</p><textarea id="fbcfg" rows="4" style="width:100%" aria-label="Firebase config"></textarea><div class="row"><button class="btn pri" data-act="fbsave">Save</button><span class="small mute">${esc(fbMsg)}</span></div>`;
+  if(fbUser)return`<h2>Sync between devices</h2><p class="small">Syncing as <b>${esc(fbUser.email)}</b>. Phone and PC stay matched; offline sets sync when you're back online.</p><div class="row"><button class="btn" data-act="fblink">Copy phone setup link</button><button class="btn" data-act="fbout">Sign out</button><span class="small mute" id="fbm">${esc(fbMsg)}</span></div>`;
+  return`<h2>Sync between devices</h2><p class="small">${fb?'Sign in. First time on your PC: pick an email and password and tap Create account. On your phone: Sign in with the same ones.':'Connecting… (needs internet the first time)'}</p>
+  <div class="row"><input type="text" id="fbem" placeholder="Email" autocomplete="username" inputmode="email" style="flex:1;min-width:200px"><input type="password" id="fbpw" placeholder="Password (6+ characters)" autocomplete="current-password" style="flex:1;min-width:200px"></div>
+  <div class="row"><button class="btn pri" data-act="fbin">Sign in</button><button class="btn" data-act="fbnew">Create account</button><button class="btn" data-act="fbreset">Change config</button><span class="small mute" id="fbm">${esc(fbMsg)}</span></div>`}
+async function fbAuth(create){const em=$('fbem')?.value.trim(),pw=$('fbpw')?.value||'';if(!fb||!em||pw.length<6){fbMsg='Enter an email and a password of 6+ characters.';render();return}
+  fbMsg='Working…';const m=$('fbm');if(m)m.textContent=fbMsg;
+  try{create?await fb.auth.createUserWithEmailAndPassword(em,pw):await fb.auth.signInWithEmailAndPassword(em,pw);fbMsg=''}
+  catch(e){fbMsg={'auth/email-already-in-use':'That email already has an account - tap Sign in.','auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account yet - tap Create account.','auth/operation-not-allowed':'Turn on Email/Password in Firebase Authentication first.','auth/network-request-failed':'No internet right now.'}[e.code]||('Sign-in failed: '+(e.code||'unknown'))}
+  render()}
+if(OFFLINE&&location.hash.startsWith('#setup=')){try{const c=parseCfg(atob(location.hash.slice(7)));if(c)localStorage.setItem('rc-fb',JSON.stringify(c))}catch(e){}history.replaceState(null,'',location.pathname)}
+/* ---------- boot ---------- */
+loadLocal();render();
+if(S.cur&&curSess()&&!curSess().done&&S.cur.phase==='rest'&&Date.now()>S.cur.end){S.cur.phase='set';S.inp=null}
+(async()=>{
+  if(OFFLINE){setSync('app');try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}fbInit();addEventListener('online',fbInit);return}
+  if(!window.claude||!claude.use){setSync('local');return}
+  const [d,u,sm,t,dc]=await Promise.all(['db','user','sample','tts','dictation'].map(n=>claude.use(n).catch(()=>null)));
+  sample=sm;tts=t;dict=dc;
+  if(dict){dict.onFinal(({text})=>{const a=$('ask');if(a)a.value=(a.value+' '+text).trim()});dict.onState(({state})=>{const m=document.querySelector('[data-act=mic]');if(m)m.style.background=state==='listening'?'var(--acc)':''})}
+  if(d&&u){try{uid=await u.id()}catch(e){}}
+  if(!d||!uid){setSync('local');if($('wo').classList.contains('on'))rWo();return}
+  db=d;subscribe(db.collection('data/users/'+uid));
 })();
 }
 </script>
