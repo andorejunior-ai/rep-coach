@@ -594,7 +594,7 @@ async function fbAuth(create){const em=$('fbem')?.value.trim(),pw=$('fbpw')?.val
   try{create?await fb.auth.createUserWithEmailAndPassword(em,pw):await fb.auth.signInWithEmailAndPassword(em,pw);fbMsg=''}
   catch(e){fbMsg={'auth/email-already-in-use':'That email already has an account - tap Sign in.','auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account yet - tap Create account.','auth/operation-not-allowed':'Turn on Email/Password in Firebase Authentication first.','auth/network-request-failed':'No internet right now.'}[e.code]||('Sign-in failed: '+(e.code||'unknown'))}
   render()}
-if(OFFLINE&&location.hash.startsWith('#setup=')){try{const c=parseCfg(atob(location.hash.slice(7)));if(c)localStorage.setItem('rc-fb',JSON.stringify(c))}catch(e){}history.replaceState(null,'',location.pathname)}
+if(OFFLINE&&location.hash.startsWith('#setup=')){try{const c=parseCfg(atob(location.hash.slice(7)));if(c)localStorage.setItem('rc-fb',JSON.stringify(c))}catch(e){}try{window.history.replaceState(null,'',location.pathname)}catch(e){}}
 /* ---------- boot ---------- */
 loadLocal();render();
 if(S.cur&&curSess()&&!curSess().done&&S.cur.phase==='rest'&&Date.now()>S.cur.end){S.cur.phase='set';S.inp=null}
