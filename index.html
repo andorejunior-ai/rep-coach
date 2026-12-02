@@ -205,11 +205,13 @@ function loadLocal(){try{const j=JSON.parse(localStorage.getItem('rc')||'null');
 function saveLocal(){try{localStorage.setItem('rc',JSON.stringify({settings:S.settings,months:S.months,dirty:[...dirty]}));localStorage.setItem('rc-cur',JSON.stringify(S.cur))}catch(e){}}
 function mark(k){dirty.add(k);saveLocal();setSync(col?'wait':OFFLINE?'app':'local');clearTimeout(flushT);flushT=setTimeout(flush,700)}
 async function flush(){
-  if(!col||writing||!dirty.size)return;writing=true;
+  if(!col||writing||!dirty.size)return;writing=true;failed=null;
   for(const k of [...dirty]){dirty.delete(k);
-    try{await col.doc(k).set(k==='settings'?{...S.settings}:JSON.parse(JSON.stringify(S.months[k]||{sessions:[]})))}
-    catch(e){dirty.add(k);setSync('offline');writing=false;saveLocal();if(e&&e.code==='quota_exceeded')setSync('full');return}}
-  writing=false;saveLocal();setSync('ok')}
+    try{await col.doc(k).set(JSON.parse(JSON.stringify(k==='settings'?S.settings:(S.months[k]||{sessions:[]}))))}
+    catch(e){dirty.add(k);failed=e}}
+  writing=false;saveLocal();
+  if(failed){const e=failed;failed=null;fbMsg='Sync error: '+((e&&(e.code||e.message))||'unknown');setSync(e&&e.code==='quota_exceeded'?'full':'offline')}else setSync('ok')}
+let failed=null;
 setInterval(()=>{if(dirty.size)flush()},20000);
 addEventListener('online',flush);
 function setSync(s){const t={ok:['ok','Synced'],wait:['wait','Syncing…'],local:['','Saved on this device'],app:['ok','Offline app · saved on this phone'],offline:['wait','Offline - saved here, will sync'],full:['wait','Storage full - export your data']}[s];
@@ -557,15 +559,15 @@ function subscribe(c){
   unsub=col.onSnapshot(snap=>{
     if(!snap.metadata.fromCache)clearTimeout(timer);
     const ids=new Set();
-    snap.docs.forEach(doc=>{ids.add(doc.id);const v=doc.data();if(!v||dirty.has(doc.id))return;
-      if(doc.id==='settings')S.settings={...DEF,...v,lastBk:S.settings.lastBk,bkSnooze:S.settings.bkSnooze};
+    const loc={lastBk:S.settings.lastBk};snap.docs.forEach(doc=>{ids.add(doc.id);const v=doc.data();if(!v||dirty.has(doc.id))return;
+      if(doc.id==='settings')S.settings={...DEF,...v};if(S.settings.lastBk==null&&loc.lastBk)S.settings.lastBk=loc.lastBk;
       else if(doc.id.startsWith('m-'))S.months[doc.id]=JSON.parse(JSON.stringify(v))});
     if(first&&!snap.metadata.fromCache){first=false;
       Object.keys(S.months).forEach(k=>{if(!ids.has(k))dirty.add(k)});if(!ids.has('settings'))dirty.add('settings');}
     saveLocal();
     if(!$('wo').classList.contains('on'))render();
     if(dirty.size)flush();else if(!snap.metadata.fromCache)setSync('ok')},
-   err=>{clearTimeout(timer);setSync('offline')});
+   err=>{clearTimeout(timer);fbMsg='Sync error: '+((err&&(err.code||err.message))||'unknown');setSync('offline');if(S.view==='set')render()});
 }
 let fb=null,fbUser=null,fbMsg='';
 const FBV='10.12.2';
